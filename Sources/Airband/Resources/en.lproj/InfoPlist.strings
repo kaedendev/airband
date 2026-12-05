@@ -1,0 +1,1 @@
+"NSMicrophoneUsageDescription" = "Airband holds a silent zero-stream CoreAudio IOProc on your AirPods microphone so dictation and calls start in under 100ms in High Stereo HFP mode. No audio is ever recorded or stored.";

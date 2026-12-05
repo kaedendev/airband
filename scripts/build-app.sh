@@ -76,6 +76,11 @@ PLIST="${APP}/Contents/Info.plist"
 [[ -n "${VERSION:-}" ]] && /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
 [[ -n "${BUILD_NUMBER:-}" ]] && /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
 
+echo "==> Copying native language resources"
+for localization in Sources/Airband/Resources/*.lproj; do
+    ditto "$localization" "${APP}/Contents/Resources/$(basename "$localization")"
+done
+
 echo "==> Compiling Resources/AppIcon.icon (Liquid Glass Assets.car + AppIcon.icns fallback)"
 # scripts/make-icon.swift regenerates Resources/AppIcon.icon; it's checked in, so builds don't rerun it.
 ICON_TMP="$(mktemp -d)"

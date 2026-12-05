@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Airband",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v15)
     ],
@@ -19,6 +20,7 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle")
             ],
             path: "Sources/Airband",
+            resources: [.process("Resources")],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ],

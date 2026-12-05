@@ -33,6 +33,10 @@ The top row switches Airband on or off and shows the current audio state. Below 
 - `Idle Pause` releases High Stereo after a period of inactivity. It defaults to 10 minutes, with `Keep Active While Playing` on so active audio playback defers the pause.
 - `Options` has `Auto-enable on Connect`, `Pause on Sleep` (on by default), and `Pause on Screen Lock` (off by default, so locking your screen does not drop High Stereo unless you turn it on). It also holds `Show Rate in Menu Bar`, `Launch at Login`, opt-in update controls, and a `Diagnostics` submenu for device state and the event log.
 
+## Languages
+
+Airband includes native English and Turkish localization for menus, status messages, accessibility labels, and the microphone permission prompt. It follows the macOS language preference. To override the language for Airband, use **System Settings → General → Language & Region → Applications**, then relaunch the app.
+
 ## Known limitations
 
 - **Play/Pause stem press:** While Stereo HFP (`tsco`) is active, AirPods firmware remaps a single stem squeeze from media play/pause to call mute/unmute (playing its built-in chime). This happens in AirPods firmware rather than macOS and cannot be disabled over CoreAudio.

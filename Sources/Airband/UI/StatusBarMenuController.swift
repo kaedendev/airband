@@ -171,7 +171,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         }
         let image = showUpdateDot ? MenuBarIcon.withUpdateDot(symbol) : symbol
         image.isTemplate = true
-        image.accessibilityDescription = showUpdateDot ? "Airband, update available" : "Airband"
+        image.accessibilityDescription = showUpdateDot ? L10n.text("Airband, update available") : "Airband"
         statusIconCache[key] = image
         return image
     }
@@ -224,7 +224,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         if controller.headsets.count > 1 {
             deviceRowView = nil
             let pickerItem = NSMenuItem(
-                title: controller.selectedHeadset?.name ?? "Bluetooth Headset",
+                title: controller.selectedHeadset?.name ?? L10n.text("Bluetooth Headset"),
                 action: nil,
                 keyEquivalent: ""
             )
@@ -245,11 +245,11 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
                 item.representedObject = device.outputUID
                 item.state = (device.outputUID == controller.selectedHeadset?.outputUID) ? .on : .off
                 if device.canUseStereoHFP {
-                    item.subtitle = "Stereo HFP · \(device.formattedSampleRate)"
+                    item.subtitle = L10n.format("Stereo HFP · %@", device.formattedSampleRate)
                 } else if device.isBlockedByHID {
-                    item.subtitle = "Blocked by BT HID"
+                    item.subtitle = L10n.text("Blocked by BT HID")
                 } else {
-                    item.subtitle = "Unsupported"
+                    item.subtitle = L10n.text("Unsupported")
                 }
                 sub.addItem(item)
             }
@@ -280,7 +280,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
 
         // 3. Instant Mic toggle (native checkmark item)
         let prewarmItem = NSMenuItem(
-            title: "Instant Mic (<100ms)",
+            title: L10n.text("Instant Mic (<100ms)"),
             action: #selector(togglePrewarmMic),
             keyEquivalent: ""
         )
@@ -289,20 +289,20 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         prewarmMenuItem = prewarmItem
 
         // 4. Idle Pause (native cascading submenu — opens smoothly on hover like Tailscale)
-        let idleItem = NSMenuItem(title: "Idle Pause", action: nil, keyEquivalent: "")
+        let idleItem = NSMenuItem(title: L10n.text("Idle Pause"), action: nil, keyEquivalent: "")
         idleItem.subtitle = controller.idleTimeout.label
         idleItem.submenu = buildIdlePauseSubmenu()
         menu.addItem(idleItem)
 
         // 5. Options (native cascading submenu — opens smoothly on hover like Tailscale)
-        let optionsItem = NSMenuItem(title: "Options", action: nil, keyEquivalent: "")
+        let optionsItem = NSMenuItem(title: L10n.text("Options"), action: nil, keyEquivalent: "")
         optionsItem.submenu = buildOptionsSubmenu()
         menu.addItem(optionsItem)
 
         menu.addItem(.separator())
 
         // 6. Quit
-        let quitItem = NSMenuItem(title: "Quit Airband", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.text("Quit Airband"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -325,7 +325,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         if controller.idleTimeout != .never {
             sub.addItem(.separator())
             let keepPlaying = NSMenuItem(
-                title: "Keep Active While Playing",
+                title: L10n.text("Keep Active While Playing"),
                 action: #selector(toggleDeferWhilePlaying),
                 keyEquivalent: ""
             )
@@ -340,7 +340,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         let sub = NSMenu()
 
         let autoEnable = NSMenuItem(
-            title: "Auto-enable on Connect",
+            title: L10n.text("Auto-enable on Connect"),
             action: #selector(toggleAutoEnable),
             keyEquivalent: ""
         )
@@ -349,7 +349,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(autoEnable)
 
         let sleepPause = NSMenuItem(
-            title: "Pause on Sleep",
+            title: L10n.text("Pause on Sleep"),
             action: #selector(toggleSleepPause),
             keyEquivalent: ""
         )
@@ -358,7 +358,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(sleepPause)
 
         let lockPause = NSMenuItem(
-            title: "Pause on Screen Lock",
+            title: L10n.text("Pause on Screen Lock"),
             action: #selector(toggleLockPause),
             keyEquivalent: ""
         )
@@ -369,7 +369,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(.separator())
 
         let showBadge = NSMenuItem(
-            title: "Show Rate in Menu Bar",
+            title: L10n.text("Show Rate in Menu Bar"),
             action: #selector(toggleShowBadge),
             keyEquivalent: ""
         )
@@ -378,7 +378,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(showBadge)
 
         let launchAtLogin = NSMenuItem(
-            title: "Launch at Login",
+            title: L10n.text("Launch at Login"),
             action: #selector(toggleLaunchAtLogin),
             keyEquivalent: ""
         )
@@ -389,7 +389,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(.separator())
 
         let checkItem = NSMenuItem(
-            title: "Check for Updates…",
+            title: L10n.text("Check for Updates…"),
             action: #selector(checkForUpdates),
             keyEquivalent: ""
         )
@@ -399,7 +399,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(checkItem)
 
         let autoCheck = NSMenuItem(
-            title: "Check for Updates Automatically",
+            title: L10n.text("Check for Updates Automatically"),
             action: #selector(toggleAutoCheckUpdates),
             keyEquivalent: ""
         )
@@ -409,7 +409,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(autoCheck)
 
         let autoInstall = NSMenuItem(
-            title: "Install Updates Automatically",
+            title: L10n.text("Install Updates Automatically"),
             action: #selector(toggleAutoInstallUpdates),
             keyEquivalent: ""
         )
@@ -420,7 +420,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
 
         sub.addItem(.separator())
 
-        let diagItem = NSMenuItem(title: "Diagnostics", action: nil, keyEquivalent: "")
+        let diagItem = NSMenuItem(title: L10n.text("Diagnostics"), action: nil, keyEquivalent: "")
         diagItem.submenu = buildDiagnosticsSubmenu()
         sub.addItem(diagItem)
 
@@ -433,13 +433,13 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
 
         if let d = controller.selectedHeadset {
             var lines = [
-                "Profile: \(d.profileLabel)",
-                "Sample Rate: \(d.formattedSampleRate)",
+                L10n.format("Profile: %@", L10n.text(d.profileLabel)),
+                L10n.format("Sample Rate: %@", d.formattedSampleRate),
                 "shsp / shal / shen / btfo: \(Self.flagsLine(d))",
-                "IDs: out \(d.outputDeviceID), in \(d.inputDeviceID.map(String.init) ?? "—")"
+                L10n.format("IDs: out %u, in %@", d.outputDeviceID, d.inputDeviceID.map(String.init) ?? "—")
             ]
             if !controller.connectedHIDDevices.isEmpty {
-                lines.append("BT HID: \(controller.connectedHIDDevices.joined(separator: ", "))")
+                lines.append(L10n.format("BT HID: %@", controller.connectedHIDDevices.joined(separator: ", ")))
             }
             for line in lines {
                 let info = NSMenuItem(title: line, action: nil, keyEquivalent: "")
@@ -455,7 +455,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(.separator())
 
         let copyItem = NSMenuItem(
-            title: "Copy Event Log",
+            title: L10n.text("Copy Event Log"),
             action: #selector(copyLog),
             keyEquivalent: ""
         )
@@ -463,7 +463,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         sub.addItem(copyItem)
 
         let clearItem = NSMenuItem(
-            title: "Clear Event Log",
+            title: L10n.text("Clear Event Log"),
             action: #selector(clearLog),
             keyEquivalent: ""
         )
@@ -488,7 +488,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
             return
         }
         item.isHidden = false
-        item.title = "Disconnect BT keyboard/mouse for 48 kHz"
+        item.title = L10n.text("Disconnect BT keyboard/mouse for 48 kHz")
     }
 
     private func configureContextualItem(_ item: NSMenuItem) {
@@ -499,16 +499,16 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         item.isHidden = false
 
         if case .pendingMicReset = controller.state {
-            item.title = "Waiting for current mic session to pause…"
+            item.title = L10n.text("Waiting for current mic session to pause…")
         } else if case .pendingAudioPause = controller.state {
-            item.title = "Pause playback briefly to switch to 48 kHz"
+            item.title = L10n.text("Pause playback briefly to switch to 48 kHz")
         } else if case .activeLowOrDegraded(let rate) = controller.state, rate > 0 && rate <= 16_000 {
-            item.title = "Dropped to 16 kHz mono (Bluetooth HID interference)"
+            item.title = L10n.text("Dropped to 16 kHz mono (Bluetooth HID interference)")
         } else if controller.prewarmMic && (controller.micAuthStatus == .denied || controller.micAuthStatus == .restricted) {
-            item.title = "Open Microphone Privacy Settings…"
+            item.title = L10n.text("Open Microphone Privacy Settings…")
             item.action = #selector(openMicPrivacySettings)
             item.target = self
-            item.subtitle = "Needed for Instant Mic (<100ms)"
+            item.subtitle = L10n.text("Needed for Instant Mic (<100ms)")
             item.isEnabled = true
         } else {
             item.title = ""
@@ -519,7 +519,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
     private func configurePrewarmItem(_ item: NSMenuItem) {
         item.state = controller.prewarmMic ? .on : .off
         item.isEnabled = controller.selectedHeadset?.canUseStereoHFP == true
-        item.subtitle = controller.isKeeperHolding ? "Link warm" : nil
+        item.subtitle = controller.isKeeperHolding ? L10n.text("Link warm") : nil
     }
 
     private func syncLiveHeaderAndDeviceViews() {
@@ -554,8 +554,8 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
             )
         } else {
             deviceRowView?.configure(
-                deviceName: "No AirPods Connected",
-                subtitle: "Connect AirPods Pro 2+ or AirPods 4",
+                deviceName: L10n.text("No AirPods Connected"),
+                subtitle: L10n.text("Connect AirPods Pro 2+ or AirPods 4"),
                 sampleRate: nil,
                 isActiveHighStereo: false,
                 isDegraded: false,
@@ -567,25 +567,25 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
     private var headerSubtitle: String {
         switch controller.state {
         case .activeHighStereo:
-            return "48 kHz High Stereo"
+            return L10n.text("48 kHz High Stereo")
         case .enabling:
-            return "Switching…"
+            return L10n.text("Switching…")
         case .disabling:
-            return "Turning Off…"
+            return L10n.text("Turning Off…")
         case .pendingMicReset:
-            return "Pending Mic Idle"
+            return L10n.text("Pending Mic Idle")
         case .pendingAudioPause:
-            return "Pause audio for 48 kHz"
+            return L10n.text("Pause audio for 48 kHz")
         case .activeLowOrDegraded(let rate):
-            return rate <= 16_000 ? "Degraded (Mono)" : "24 kHz Low Stereo"
+            return rate <= 16_000 ? L10n.text("Degraded (Mono)") : L10n.text("24 kHz Low Stereo")
         case .pausedForIdleOrLock(let reason):
-            return "Paused (\(reason))"
+            return L10n.format("Paused (%@)", L10n.text(reason))
         case .off:
-            return "Off"
+            return L10n.text("Off")
         case .noSupportedDevice:
-            return controller.selectedHeadset == nil ? "Disconnected" : "Unsupported Headset"
+            return controller.selectedHeadset == nil ? L10n.text("Disconnected") : L10n.text("Unsupported Headset")
         case .blockedByBluetoothHID:
-            return "Blocked by Bluetooth HID"
+            return L10n.text("Blocked by Bluetooth HID")
         }
     }
 
@@ -593,30 +593,30 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         guard let device = controller.selectedHeadset else { return "" }
         if device.isBlockedByHID {
             let names = controller.connectedHIDDevices
-            return names.isEmpty ? "Blocked by Bluetooth keyboard/mouse" : "Blocked by \(names.joined(separator: ", "))"
+            return names.isEmpty ? L10n.text("Blocked by Bluetooth keyboard/mouse") : L10n.format("Blocked by %@", names.joined(separator: ", "))
         }
         if !device.canUseStereoHFP {
-            return "Stereo HFP not supported"
+            return L10n.text("Stereo HFP not supported")
         }
         var parts: [String] = []
         if device.isHighStereo {
-            parts.append("High Stereo")
+            parts.append(L10n.text("High Stereo"))
         } else if device.isLowStereo {
-            parts.append("Low Stereo")
+            parts.append(L10n.text("Low Stereo"))
         } else if device.isDegradedMono {
             parts.append("Mono")
         } else if device.isInA2DP {
             parts.append("A2DP")
         } else {
-            parts.append("Standard")
+            parts.append(L10n.text("Standard"))
         }
         if device.nominalSampleRate > 0 {
             parts.append(device.formattedSampleRate)
         }
         if controller.isKeeperHolding {
-            parts.append("Mic Ready")
+            parts.append(L10n.text("Mic Ready"))
         } else if device.isInputRunning {
-            parts.append("Mic Active")
+            parts.append(L10n.text("Mic Active"))
         }
         return parts.joined(separator: " · ")
     }
@@ -627,14 +627,14 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         let version = Self.displayVersion(status.version ?? "")
         switch status {
         case .available, .readyToInstall:
-            item.title = "Update Available (\(version)) — Install & Restart"
+            item.title = L10n.format("Update Available (%@) — Install & Restart", version)
             item.isEnabled = true
         case .downloading(_, let progress):
             let pct = progress.map { " \(Int(($0 * 100).rounded()))%" } ?? ""
-            item.title = "Downloading Update (\(version))…\(pct)"
+            item.title = L10n.format("Downloading Update (%@)…%@", version, pct)
             item.isEnabled = false
         case .installing:
-            item.title = "Installing Update (\(version))…"
+            item.title = L10n.format("Installing Update (%@)…", version)
             item.isEnabled = false
         case .idle, .checking, .upToDate, .failed:
             item.isHidden = true
@@ -649,11 +649,11 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
     }
 
     private var updateCheckSubtitle: String? {
-        guard updater.isRunning else { return "Unavailable in this build" }
+        guard updater.isRunning else { return L10n.text("Unavailable in this build") }
         switch updater.status {
-        case .checking: return "Checking…"
-        case .upToDate: return "Airband is up to date"
-        case .failed: return "Last check failed"
+        case .checking: return L10n.text("Checking…")
+        case .upToDate: return L10n.text("Airband is up to date")
+        case .failed: return L10n.text("Last check failed")
         default: return nil
         }
     }
@@ -704,27 +704,27 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         switch status {
         case .upToDate:
             alert.alertStyle = .informational
-            alert.messageText = "Airband is up to date"
+            alert.messageText = L10n.text("Airband is up to date")
             let current = Self.displayVersion(
                 Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
             )
-            alert.informativeText = "Airband \(current) is the latest version available."
-            alert.addButton(withTitle: "OK")
+            alert.informativeText = L10n.format("Airband %@ is the latest version available.", current)
+            alert.addButton(withTitle: L10n.text("OK"))
             alert.runModal()
         case .available(let version), .readyToInstall(let version):
             alert.alertStyle = .informational
-            alert.messageText = "Update Available"
-            alert.informativeText = "Airband \(Self.displayVersion(version)) is available."
-            alert.addButton(withTitle: "Install & Restart")
-            alert.addButton(withTitle: "Later")
+            alert.messageText = L10n.text("Update Available")
+            alert.informativeText = L10n.format("Airband %@ is available.", Self.displayVersion(version))
+            alert.addButton(withTitle: L10n.text("Install & Restart"))
+            alert.addButton(withTitle: L10n.text("Later"))
             if alert.runModal() == .alertFirstButtonReturn {
                 updater.installAndRestart()
             }
         case .failed(let message):
             alert.alertStyle = .warning
-            alert.messageText = "Update Check Failed"
+            alert.messageText = L10n.text("Update Check Failed")
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: L10n.text("OK"))
             alert.runModal()
         case .idle, .checking, .downloading, .installing:
             break
@@ -806,14 +806,14 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
 
 private final class MenuHeaderView: NSView {
     private let titleLabel = NSTextField(labelWithString: "Airband")
-    private let subtitleLabel = NSTextField(labelWithString: "Off")
+    private let subtitleLabel = NSTextField(labelWithString: L10n.text("Off"))
     private let toggleSwitch = MenuSwitch()
     private let spinner = NSProgressIndicator()
 
     var onToggle: ((Bool) -> Void)?
 
     override init(frame frameRect: NSRect) {
-        super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 44))
+        super.init(frame: NSRect(x: 0, y: 0, width: 340, height: 44))
         setup()
     }
 
@@ -838,6 +838,7 @@ private final class MenuHeaderView: NSView {
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         toggleSwitch.controlSize = .regular
+        toggleSwitch.setAccessibilityLabel(L10n.text("Enable Airband"))
         toggleSwitch.target = self
         toggleSwitch.action = #selector(switchChanged)
         toggleSwitch.translatesAutoresizingMaskIntoConstraints = false
@@ -846,7 +847,7 @@ private final class MenuHeaderView: NSView {
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         spinner.translatesAutoresizingMaskIntoConstraints = false
-        spinner.setAccessibilityLabel("Switching")
+        spinner.setAccessibilityLabel(L10n.text("Switching"))
 
         let textStack = NSStackView(views: [titleLabel, subtitleLabel])
         textStack.orientation = .vertical
@@ -905,7 +906,7 @@ private final class MenuDeviceRowView: NSView {
     private let detailLabel = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
-        super.init(frame: NSRect(x: 0, y: 0, width: 280, height: 46))
+        super.init(frame: NSRect(x: 0, y: 0, width: 340, height: 46))
         setup()
     }
 

@@ -23,22 +23,22 @@ enum AirbandModeState: Equatable {
 
     var badgeText: String {
         switch self {
-        case .off: return "Off"
-        case .noSupportedDevice: return "No AirPods"
-        case .enabling: return "Switching…"
-        case .disabling: return "Turning Off…"
-        case .activeHighStereo: return "48 kHz High Stereo"
+        case .off: return L10n.text("Off")
+        case .noSupportedDevice: return L10n.text("No AirPods")
+        case .enabling: return L10n.text("Switching…")
+        case .disabling: return L10n.text("Turning Off…")
+        case .activeHighStereo: return L10n.text("48 kHz High Stereo")
         case .activeLowOrDegraded(let rate):
             if rate > 0 && rate <= 16_000 {
-                return "Mono (HID/Legacy)"
+                return L10n.text("Mono (HID/Legacy)")
             } else if rate > 0 {
-                return "\(Int((rate / 1000.0).rounded())) kHz Stereo"
+                return L10n.format("%d kHz Stereo", Int((rate / 1000.0).rounded()))
             }
-            return "Active"
-        case .pendingMicReset: return "Pending Mic Idle"
-        case .pendingAudioPause: return "Pause audio for 48 kHz"
-        case .pausedForIdleOrLock(let reason): return "Paused (\(reason))"
-        case .blockedByBluetoothHID: return "Blocked by BT HID"
+            return L10n.text("Active")
+        case .pendingMicReset: return L10n.text("Pending Mic Idle")
+        case .pendingAudioPause: return L10n.text("Pause audio for 48 kHz")
+        case .pausedForIdleOrLock(let reason): return L10n.format("Paused (%@)", L10n.text(reason))
+        case .blockedByBluetoothHID: return L10n.text("Blocked by BT HID")
         }
     }
 
@@ -71,10 +71,10 @@ enum IdleTimeoutOption: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .never: return "Never"
-        case .fiveMinutes: return "5 min"
-        case .tenMinutes: return "10 min"
-        case .thirtyMinutes: return "30 min"
+        case .never: return L10n.text("Never")
+        case .fiveMinutes: return L10n.text("5 min")
+        case .tenMinutes: return L10n.text("10 min")
+        case .thirtyMinutes: return L10n.text("30 min")
         }
     }
 }
