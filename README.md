@@ -35,7 +35,7 @@ The top row switches Airband on or off and shows the current audio state. Below 
 
 ## Languages
 
-Airband includes native English and Turkish localization for menus, status messages, accessibility labels, and the microphone permission prompt. It follows the macOS language preference. To override the language for Airband, use **System Settings → General → Language & Region → Applications**, then relaunch the app.
+Airband includes native English, Turkish, and Simplified Chinese localization for menus, status messages, accessibility labels, and the microphone permission prompt. It follows the macOS language preference. To override the language for Airband, use **System Settings → General → Language & Region → Applications**, then relaunch the app.
 
 ## Known limitations
 

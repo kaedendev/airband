@@ -1,0 +1,1 @@
+"NSMicrophoneUsageDescription" = "Airband 会在 AirPods 麦克风上保持一个静默的零流 CoreAudio IOProc，使听写和通话在高品质立体声 HFP 模式下于 100 毫秒内启动。Airband 绝不会录制或存储任何音频。";

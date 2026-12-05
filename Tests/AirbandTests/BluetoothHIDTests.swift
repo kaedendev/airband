@@ -97,7 +97,7 @@ final class BluetoothHeadsetFlagTests: XCTestCase {
 
     func testBlockedStateBadge() {
         let state = AirbandModeState.blockedByBluetoothHID(devices: ["Magic Keyboard"])
-        XCTAssertEqual(state.badgeText, "Blocked by BT HID")
+        XCTAssertEqual(state.badgeText, L10n.text("Blocked by BT HID"))
         XCTAssertFalse(state.isTransitioning)
         XCTAssertFalse(state.isActivelyEngaged)
     }

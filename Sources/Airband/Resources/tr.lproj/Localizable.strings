@@ -43,6 +43,7 @@
 "Stereo HFP not supported" = "Stereo HFP desteklenmiyor";
 "High Stereo" = "Yüksek Kaliteli Stereo";
 "Low Stereo" = "Düşük Kaliteli Stereo";
+"Mono" = "Mono";
 "Standard" = "Standart";
 "Mic Ready" = "Mikrofon Hazır";
 "Mic Active" = "Mikrofon Etkin";

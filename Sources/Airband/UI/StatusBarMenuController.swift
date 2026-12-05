@@ -604,7 +604,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         } else if device.isLowStereo {
             parts.append(L10n.text("Low Stereo"))
         } else if device.isDegradedMono {
-            parts.append("Mono")
+            parts.append(L10n.text("Mono"))
         } else if device.isInA2DP {
             parts.append("A2DP")
         } else {

@@ -308,7 +308,7 @@ final class HighStereoTransitionTests: XCTestCase {
 
         controller.isEnabled = true
         XCTAssertEqual(controller.state, .pendingAudioPause)
-        XCTAssertEqual(controller.state.badgeText, "Pause audio for 48 kHz")
+        XCTAssertEqual(controller.state.badgeText, L10n.text("Pause audio for 48 kHz"))
 
         // Listener storms and rescans while music keeps playing must not send btfo=1.
         hardware.fireListeners()
@@ -397,7 +397,7 @@ final class HighStereoTransitionTests: XCTestCase {
 
         controller.isEnabled = false
         XCTAssertEqual(controller.state, .disabling)
-        XCTAssertEqual(controller.state.badgeText, "Turning Off…")
+        XCTAssertEqual(controller.state.badgeText, L10n.text("Turning Off…"))
         XCTAssertTrue(controller.state.isTransitioning)
         XCTAssertFalse(controller.state.isActivelyEngaged)
 

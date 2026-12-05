@@ -43,6 +43,7 @@
 "Stereo HFP not supported" = "Stereo HFP not supported";
 "High Stereo" = "High Stereo";
 "Low Stereo" = "Low Stereo";
+"Mono" = "Mono";
 "Standard" = "Standard";
 "Mic Ready" = "Mic Ready";
 "Mic Active" = "Mic Active";
