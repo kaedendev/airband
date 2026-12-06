@@ -87,15 +87,25 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         generationLock.withLock { latestGeneration == generation }
     }
 
+    /// - Parameter allowBusyOutput: Send btfo=1 even while output IO is running. Some macOS/AirPods
+    ///   combinations (macOS 26.2 + AirPods Pro 3) still land in 48 kHz High Stereo; the controller
+    ///   falls back to waiting for a pause if this one lands in 24 kHz Low Stereo.
     func engage(
         outputID: AudioDeviceID,
         inputID: AudioDeviceID,
         holdInput: Bool,
+        allowBusyOutput: Bool = false,
         generation: UInt64,
         completion: @escaping @Sendable (HighStereoEngageOutcome) -> Void
     ) {
         queue.async { [self] in
-            completion(performEngage(outputID: outputID, inputID: inputID, holdInput: holdInput, generation: generation))
+            completion(performEngage(
+                outputID: outputID,
+                inputID: inputID,
+                holdInput: holdInput,
+                allowBusyOutput: allowBusyOutput,
+                generation: generation
+            ))
         }
     }
 
@@ -160,6 +170,7 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         outputID: AudioDeviceID,
         inputID: AudioDeviceID,
         holdInput: Bool,
+        allowBusyOutput: Bool,
         generation: UInt64
     ) -> HighStereoEngageOutcome {
         guard isCurrent(generation) else { return .cancelled }
@@ -178,9 +189,14 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
 
         // BTUnifiedAudioDevice::SetFormat only sets mSCOFormatUpgradeStereo (48 kHz High Stereo)
         // when the virtual output device's IO count is 0. Otherwise SelectHFPCodec picks 24 kHz Low Stereo.
+        // Apps like Spotify and Electron helpers can hold output IO open indefinitely (even while paused),
+        // so waiting for idle may never finish; `allowBusyOutput` tries btfo=1 anyway.
         if hardware.isRunningSomewhere(outputID) {
-            EventLog.shared.log("Output IO is running on device \(outputID); holding off btfo=1 to avoid 24 kHz Low Stereo")
-            return .outputBusy
+            guard allowBusyOutput else {
+                EventLog.shared.log("Output IO is running on device \(outputID); holding off btfo=1 to avoid 24 kHz Low Stereo")
+                return .outputBusy
+            }
+            EventLog.shared.log("Output IO is running on device \(outputID); sending btfo=1 anyway (falls back to waiting for a pause if it lands in 24 kHz)")
         }
 
         volume.prepareForEntry(outputDeviceID: outputID)

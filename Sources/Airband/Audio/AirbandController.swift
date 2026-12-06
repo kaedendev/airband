@@ -227,8 +227,16 @@ final class AirbandController {
     private var audioPauseRecheck: Task<Void, Never>?
     /// InputKeeper was skipped because 'avcp' hadn't reached 'tsco'; start it once discovery sees 'tsco'.
     private var keeperDeferredUntilSCO = false
+    /// InputKeeper starts tried because the input device showed up after engage; capped so a failing
+    /// keeper doesn't retry on every device scan.
+    private var lateKeeperAttempts = 0
+    private static let maxLateKeeperAttempts = 3
     private var lowStereoRecoveryUsed = false
     private var lowStereoLoggedForGeneration: UInt64?
+    /// The current engage sent btfo=1 while output IO was running.
+    private var engagedWhileOutputBusy = false
+    /// An engage while output was running landed in 24 kHz on this hardware; wait for a pause from now on.
+    private var busyEngageLandsLowStereo = false
 
     private var discoveryInFlight = false
     private var discoveryPending = false
@@ -551,6 +559,15 @@ final class AirbandController {
             if prewarmMic {
                 startKeeperForCurrentDevice()
             }
+        } else if shouldStartLateKeeper(for: headset) {
+            // After a reconnect the AirPods output device appears a second or so before the input one, so
+            // engage ran with input=0 and never held the mic. Without a held input, every app that stops
+            // recording drops the last input client, BTAudioHALPlugin tears eSCO down and rebuilds it,
+            // and playback cuts out for a moment.
+            lateKeeperAttempts += 1
+            activeInputDeviceID = headset.inputDeviceID ?? 0
+            EventLog.shared.log("Input device \(activeInputDeviceID) appeared after engage; starting InputKeeper")
+            startKeeperForCurrentDevice()
         }
 
         recoverFromLowStereoIfNeeded(headset)
@@ -576,6 +593,7 @@ final class AirbandController {
             }
             if !blocked {
                 lowStereoRecoveryUsed = false
+                busyEngageLandsLowStereo = false
             }
         }
 
@@ -631,6 +649,7 @@ final class AirbandController {
         cancelAudioPauseRecheck()
         if isEnabled {
             lowStereoRecoveryUsed = false
+            busyEngageLandsLowStereo = false
             engageIfPossible()
         } else {
             disengage(reason: "manual toggle off")
@@ -680,9 +699,11 @@ final class AirbandController {
             disengage(reason: "switching devices")
         }
 
-        // Apple only upgrades to 48 kHz High Stereo when output IO is idle at btfo=1
-        // (BTUnifiedAudioDevice::SetFormat checks the virtual output device's IO count).
-        if headset.isOutputRunning {
+        // On some macOS/AirPods combinations Apple only upgrades to 48 kHz High Stereo when output IO is
+        // idle at btfo=1 (BTUnifiedAudioDevice::SetFormat checks the virtual output device's IO count).
+        // Others land in 48 kHz anyway, and apps like Spotify or Electron helpers can keep output IO
+        // running forever, so try once while busy and only wait for a pause if that lands in 24 kHz.
+        if headset.isOutputRunning && busyEngageLandsLowStereo {
             if pendingAudioPauseDeviceID != outputID {
                 EventLog.shared.log(
                     "Audio is playing on \(headset.name); waiting for playback to pause before btfo=1 so it lands in 48 kHz instead of 24 kHz"
@@ -703,6 +724,7 @@ final class AirbandController {
         activeInputDeviceID = inputID
         engageInFlight = true
         keeperDeferredUntilSCO = false
+        lateKeeperAttempts = 0
         state = .enabling
 
         let micAuth = micAuthorization()
@@ -712,9 +734,20 @@ final class AirbandController {
         }
         let holdInput = prewarmMic && inputID != 0 && micAuth == .authorized
 
-        EventLog.shared.log("Engaging High Stereo HFP on \(headset.name) (output=\(outputID), input=\(inputID))")
+        let allowBusy = !busyEngageLandsLowStereo
+        engagedWhileOutputBusy = headset.isOutputRunning
+        EventLog.shared.log(
+            "Engaging High Stereo HFP on \(headset.name) (output=\(outputID), input=\(inputID))"
+                + (engagedWhileOutputBusy ? " while audio is playing" : "")
+        )
 
-        engine.engage(outputID: outputID, inputID: inputID, holdInput: holdInput, generation: gen) { [weak self] outcome in
+        engine.engage(
+            outputID: outputID,
+            inputID: inputID,
+            holdInput: holdInput,
+            allowBusyOutput: allowBusy,
+            generation: gen
+        ) { [weak self] outcome in
             Self.onMain {
                 self?.handleEngageOutcome(outcome, outputID: outputID, generation: gen, wantedKeeper: holdInput)
             }
@@ -796,6 +829,15 @@ final class AirbandController {
         recomputeState()
     }
 
+    private func shouldStartLateKeeper(for headset: BluetoothHeadsetDevice) -> Bool {
+        guard prewarmMic, !isKeeperHolding, !engageInFlight, headset.isInSCO,
+              activeBtfoDeviceID == headset.outputDeviceID,
+              let inputID = headset.inputDeviceID, inputID != 0,
+              lateKeeperAttempts < Self.maxLateKeeperAttempts
+        else { return false }
+        return micAuthorization() == .authorized
+    }
+
     private func startKeeperForCurrentDevice() {
         let outputID = activeBtfoDeviceID
         guard outputID != 0, let inputID = selectedHeadset?.inputDeviceID, inputID != 0 else {
@@ -860,6 +902,22 @@ final class AirbandController {
     /// cycle once per enable: release -> wait for 'tacl' -> re-engage while output is idle.
     private func recoverFromLowStereoIfNeeded(_ headset: BluetoothHeadsetDevice) {
         guard headset.isLowStereo, !engageInFlight, releasesInFlight == 0 else { return }
+
+        // This hardware needs idle output for 48 kHz: release, then fall back to waiting for a pause.
+        if engagedWhileOutputBusy && !busyEngageLandsLowStereo {
+            busyEngageLandsLowStereo = true
+            engagedWhileOutputBusy = false
+            EventLog.shared.log(
+                "\(headset.name) landed in \(headset.formattedSampleRate) Low Stereo after btfo=1 while audio was playing; releasing and waiting for a pause before retrying"
+            )
+            disengage(reason: "engage while playing landed in 24 kHz")
+            if headset.isOutputRunning {
+                pendingAudioPauseDeviceID = headset.outputDeviceID
+            } else {
+                engage(headset: headset)
+            }
+            return
+        }
 
         if lowStereoLoggedForGeneration != opGeneration {
             lowStereoLoggedForGeneration = opGeneration
