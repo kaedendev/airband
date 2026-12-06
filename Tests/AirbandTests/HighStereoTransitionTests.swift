@@ -26,6 +26,7 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
     private var discoveryCount = 0
     private var allowed: Bool? = true
     private var shen = true
+    private var inputPresent = true
 
     var name = "Test AirPods Pro"
     var modelUID: String?
@@ -35,6 +36,9 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
     var discoveryDelay: TimeInterval = 0
     /// Number of upcoming btfo=1 writes that land in 24 kHz regardless of output IO.
     var forcedLowStereoEngages = 0
+    /// btfo=1 while output IO runs still lands in 48 kHz (observed on macOS 26.2 + AirPods Pro 3).
+    /// When false, it lands in 24 kHz Low Stereo like the hardware the idle gate was written for.
+    var busyEngageLandsHighStereo = false
 
     // MARK: Test controls and inspection
 
@@ -72,6 +76,12 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
 
     func setInputRunning(_ running: Bool) {
         lock.withLock { inputRunning = running }
+    }
+
+    /// After a reconnect the AirPods input device appears a moment after the output device.
+    func setInputPresent(_ present: Bool) {
+        lock.withLock { inputPresent = present }
+        fireListeners()
     }
 
     /// IO stops asynchronously after AudioDeviceStop, like the real input shim's IO count.
@@ -134,7 +144,7 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
                 if profile == .sco { return (true, false) }
                 let forced = forcedLowStereoEngages > 0
                 if forced { forcedLowStereoEngages -= 1 }
-                return (false, outputRunning || forced)
+                return (false, (outputRunning && !busyEngageLandsHighStereo) || forced)
             }
             if alreadySCO {
                 record("btfo=1 ignored (already tsco)")
@@ -195,7 +205,7 @@ final class ScriptedHeadsetHardware: BluetoothAudioHardwareProviding, @unchecked
             discoveryCount += 1
             return [BluetoothHeadsetDevice(
                 outputDeviceID: Self.outputID,
-                inputDeviceID: Self.inputID,
+                inputDeviceID: inputPresent ? Self.inputID : nil,
                 name: name,
                 outputUID: "TEST:output",
                 modelUID: modelUID,
@@ -305,32 +315,56 @@ final class HighStereoTransitionTests: XCTestCase {
         events.indices.dropFirst(start).first { events[$0] == event }
     }
 
-    // (a) Apple only upgrades to 48 kHz when output IO is idle at btfo=1.
-    func testEngagingWhileAudioPlaysWaitsForPauseThenEngages48k() {
+    // (a) Hardware that only upgrades to 48 kHz when output IO is idle at btfo=1: the one busy attempt
+    // lands in 24 kHz, so release and wait for a pause before retrying.
+    func testEngagingWhileAudioPlaysFallsBackToWaitingForPauseWhenBusyEngageLandsLow() {
         hardware.setOutputRunning(true)
         let controller = makeController()
 
         controller.isEnabled = true
-        XCTAssertEqual(controller.state, .pendingAudioPause)
+        waitUntil("busy engage lands low, releases and waits for a pause") {
+            controller.state == .pendingAudioPause && self.hardware.btfoWrites == [1, 0]
+        }
         XCTAssertEqual(controller.state.badgeText, L10n.text("Pause audio for 48 kHz"))
 
-        // Listener storms and rescans while music keeps playing must not send btfo=1.
+        // Listener storms and rescans while music keeps playing must not send another btfo=1.
         hardware.fireListeners()
         spin(0.3)
         XCTAssertEqual(controller.state, .pendingAudioPause)
-        XCTAssertEqual(hardware.btfoWrites, [])
+        XCTAssertEqual(hardware.btfoWrites, [1, 0])
 
         hardware.setOutputRunning(false)
         waitUntil("auto-engages once playback pauses") { controller.state == .activeHighStereo }
-        XCTAssertEqual(hardware.btfoWrites, [1])
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 1])
         XCTAssertEqual(hardware.currentSampleRate, 48_000)
         XCTAssertEqual(hardware.callsOnMainThread, [])
     }
 
+    // Hardware that lands in 48 kHz even while output IO runs, and an app (Spotify, Electron helpers)
+    // that never releases output IO: engage right away instead of waiting forever.
+    func testEngagingWhileAudioPlaysEngages48kImmediatelyWhenHardwareAllowsIt() {
+        hardware.busyEngageLandsHighStereo = true
+        hardware.setOutputRunning(true)
+        let controller = makeController()
+
+        controller.isEnabled = true
+        waitUntil("engages while audio keeps playing") { controller.state == .activeHighStereo }
+        XCTAssertEqual(hardware.btfoWrites, [1])
+        XCTAssertEqual(hardware.currentSampleRate, 48_000)
+
+        hardware.fireListeners()
+        spin(0.3)
+        XCTAssertEqual(controller.state, .activeHighStereo)
+        XCTAssertEqual(hardware.btfoWrites, [1])
+        XCTAssertEqual(hardware.callsOnMainThread, [])
+    }
+
     // AirPods Max 2: shen=1 in A2DP, and an idle Safari tab can keep output IO running until it's closed.
-    func testAirPodsMax2WaitsForOutputIdleThenEngages48k() {
+    // Max 2 reach 48 kHz with playback running, so they engage without waiting for that tab.
+    func testAirPodsMax2EngagesWhileOutputIOIsRunning() {
         hardware.name = "don’s AirPods Max 2"
         hardware.modelUID = "202d 4c"
+        hardware.busyEngageLandsHighStereo = true
         hardware.setStereoHFPEnabledFlag(true)
         hardware.setOutputRunning(true)
         let controller = makeController()
@@ -338,11 +372,7 @@ final class HighStereoTransitionTests: XCTestCase {
         XCTAssertEqual(controller.selectedHeadset?.canUseStereoHFP, true)
 
         controller.isEnabled = true
-        XCTAssertEqual(controller.state, .pendingAudioPause)
-        XCTAssertEqual(hardware.btfoWrites, [])
-
-        hardware.setOutputRunning(false)
-        waitUntil("engages once output IO stops") { controller.state == .activeHighStereo }
+        waitUntil("engages while output IO runs") { controller.state == .activeHighStereo }
         XCTAssertEqual(hardware.btfoWrites, [1])
         XCTAssertEqual(hardware.currentSampleRate, 48_000)
         XCTAssertEqual(hardware.callsOnMainThread, [])
@@ -452,6 +482,24 @@ final class HighStereoTransitionTests: XCTestCase {
         XCTAssertLessThan(sco, start)
         XCTAssertEqual(events[start], "keeper.start(avcp=tsco)")
         waitUntil("reports High Stereo") { controller.state == .activeHighStereo }
+    }
+
+    // After a reconnect, engage runs before the input device exists. Instant Mic must still start once it
+    // appears, or every app that stops recording makes BTAudioHALPlugin rebuild eSCO and playback cuts out.
+    func testInstantMicStartsWhenInputDeviceAppearsAfterEngage() {
+        hardware.setInputPresent(false)
+        let controller = makeController()
+
+        controller.isEnabled = true
+        waitUntil("reports High Stereo") { controller.state == .activeHighStereo }
+        spin(0.1)
+        XCTAssertFalse(controller.isKeeperHolding)
+        XCTAssertFalse(hardware.recordedEvents.contains { $0.hasPrefix("keeper.start") })
+
+        hardware.setInputPresent(true)
+        waitUntil("keeper holding") { controller.isKeeperHolding }
+        XCTAssertTrue(hardware.recordedEvents.contains("keeper.start(avcp=tsco)"))
+        XCTAssertEqual(hardware.btfoWrites, [1])
     }
 
     func testLandingInLowStereoRecoversOnceWhenOutputIsIdle() {
