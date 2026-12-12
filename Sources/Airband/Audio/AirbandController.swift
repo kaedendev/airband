@@ -727,7 +727,10 @@ final class AirbandController {
         micAuthStatus = micAuthorization()
 
         // Clean up if our previously active btfo device disappeared
-        if activeBtfoDeviceID != 0 && !discovered.contains(where: { $0.outputDeviceID == activeBtfoDeviceID }) {
+        if let active = discovered.first(where: { $0.outputDeviceID == activeBtfoDeviceID }) {
+            // The first scan with the input shim can also be the scan that triggers release.
+            adoptLateInputDevice(from: active)
+        } else if activeBtfoDeviceID != 0 {
             EventLog.shared.log("Active Stereo HFP device \(activeBtfoDeviceID) disconnected")
             let goneID = activeBtfoDeviceID
             bumpGeneration()
@@ -773,7 +776,7 @@ final class AirbandController {
             } else if pendingMicIdleRelease,
                       activeBtfoDeviceID != 0,
                       let headset = selectedHeadset,
-                      !headset.isOutputRunning {
+                      !headset.isOutputRunning, !headset.isRoutedElsewhere {
                 pendingMicIdleRelease = false
                 isIdlePaused = true
                 idlePauseReason = "Mic Idle"
@@ -795,9 +798,12 @@ final class AirbandController {
         guard isEnabled, !isPausedForSystemEvent,
               let headset = selectedHeadset, headset.canUseStereoHFP
         else {
-            // Engaging isn't possible right now, so stop polling for the route. Unlock, wake,
-            // re-enabling and `shal` recovery all rescan and re-arm the wait if it's still 'hnet'.
-            clearRoutedElsewhere()
+            // Suspend polling without forgetting the last known owner during a HID block or sleep.
+            if selectedHeadset?.outputDeviceID == routedElsewhereDeviceID {
+                cancelRoutedElsewhereRecheck()
+            } else {
+                clearRoutedElsewhere()
+            }
             recomputeState()
             return
         }
@@ -807,25 +813,8 @@ final class AirbandController {
         // Another device owns the AirPods: btfo=1 can't take effect, and holding the link here
         // only gets in that device's way. Release whatever we hold (this headset, or a previously
         // selected one), and engage again once the route comes back.
-        if headset.isRoutedElsewhere {
-            let engagingThisHeadset = activeBtfoDeviceID == outputID && engageInFlight
-            if activeBtfoDeviceID != 0 && !engagingThisHeadset {
-                disengage(
-                    reason: activeBtfoDeviceID == outputID
-                        ? "another device took over the AirPods"
-                        : "switching devices"
-                )
-            }
-            if activeBtfoDeviceID != outputID {
-                markRoutedElsewhere(headset)
-            }
-            recomputeState()
-            return
-        }
-        // An unreadable 'avcp' doesn't mean the route came back; keep waiting (the recheck
-        // timer keeps running) until it reads a real profile.
-        if waitingForThisHeadset && headset.currentProfileRaw == nil {
-            recomputeState()
+        if headset.isRoutedElsewhere || (waitingForThisHeadset && headset.currentProfileRaw == nil) {
+            markRoutedElsewhere(headset)
             return
         }
         if routedElsewhereDeviceID != 0 {
@@ -869,7 +858,7 @@ final class AirbandController {
         }
 
         // Output was playing; engage once DeviceIsRunningSomewhere reports it idle.
-        if pendingAudioPauseDeviceID == outputID {
+        if pendingAudioPauseDeviceID == outputID && !headset.isHighStereo {
             if headset.isOutputRunning {
                 cancelAudioPauseRecheck()
             } else {
@@ -888,7 +877,6 @@ final class AirbandController {
         if headset.isHighStereo {
             busyEngageAwaitingHighStereo = false
         }
-        adoptLateInputDevice(from: headset)
 
         if keeperDeferredUntilSCO && headset.isInSCO && !engageInFlight {
             keeperDeferredUntilSCO = false
@@ -1039,12 +1027,13 @@ final class AirbandController {
 
         if headset.isRoutedElsewhere {
             markRoutedElsewhere(headset)
-            recomputeState()
             return
         }
 
         let requiresIdleOutput = needsIdleOutput(for: headset)
-        if headset.isOutputRunning && requiresIdleOutput {
+        // Adopting a live 48 kHz session needs no write. The engine still gates any fresh write
+        // if the profile changes before the queued request runs.
+        if headset.isOutputRunning && requiresIdleOutput && !headset.isHighStereo {
             if pendingAudioPauseDeviceID != outputID {
                 EventLog.shared.log(
                     "Audio is playing on \(headset.name); waiting for playback to pause before btfo=1 so it lands in 48 kHz instead of 24 kHz"
@@ -1133,12 +1122,12 @@ final class AirbandController {
             EventLog.shared.log("Device \(outputID) is already in SCO; waiting for A2DP before setting btfo=1")
             refreshDevices()
         case .routedElsewhere:
-            activeBtfoDeviceID = 0
-            activeInputDeviceID = 0
             if let headset = selectedHeadset, headset.outputDeviceID == outputID {
                 markRoutedElsewhere(headset)
+            } else {
+                disengage(reason: "switching devices")
             }
-            refreshDevices()
+            return
         case .failed(let status):
             activeBtfoDeviceID = 0
             activeInputDeviceID = 0
@@ -1149,7 +1138,7 @@ final class AirbandController {
         recomputeState()
     }
 
-    private func disengage(reason: String) {
+    private func disengage(reason: String, routeTaken: Bool = false) {
         bumpGeneration()
         pendingDeviceID = 0
         pendingSawActiveInput = false
@@ -1175,7 +1164,7 @@ final class AirbandController {
 
         EventLog.shared.log("Disengaging High Stereo HFP on device \(outputID) (\(public: reason))")
         releasesInFlight += 1
-        engine.release(outputID: outputID, inputID: inputID, reason: reason) { [weak self] in
+        engine.release(outputID: outputID, inputID: inputID, reason: reason, routeTaken: routeTaken) { [weak self] in
             Self.onMain {
                 guard let self else { return }
                 self.releasesInFlight -= 1
@@ -1272,7 +1261,16 @@ final class AirbandController {
     // MARK: - Another device owns the AirPods
 
     private func markRoutedElsewhere(_ headset: BluetoothHeadsetDevice) {
+        // Invalidate an in-flight engage immediately. The serialized release only writes
+        // btfo=0 if the engine actually sent btfo=1 or adopted an existing session.
+        if activeBtfoDeviceID == headset.outputDeviceID {
+            disengage(reason: "another device took over the AirPods", routeTaken: true)
+        } else if activeBtfoDeviceID != 0 {
+            disengage(reason: "switching devices")
+        }
+        pendingMicIdleRelease = false
         pendingDeviceID = 0
+        pendingSawActiveInput = false
         pendingAudioPauseDeviceID = 0
         cancelAudioPauseRecheck()
         if routedElsewhereDeviceID != headset.outputDeviceID {
@@ -1282,10 +1280,15 @@ final class AirbandController {
         }
         routedElsewhereDeviceID = headset.outputDeviceID
         scheduleRoutedElsewhereRecheck()
+        recomputeState()
     }
 
     private func clearRoutedElsewhere() {
         routedElsewhereDeviceID = 0
+        cancelRoutedElsewhereRecheck()
+    }
+
+    private func cancelRoutedElsewhereRecheck() {
         routedElsewhereRecheck?.cancel()
         routedElsewhereRecheck = nil
     }

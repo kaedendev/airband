@@ -72,6 +72,7 @@
 "Idle" = "闲置";
 "Unknown" = "未知";
 "Stereo HFP · %@" = "立体声 HFP · %@";
+"Another Device (hnet)" = "其他设备 (hnet)";
 "Profile: %@" = "配置文件：%@";
 "Sample Rate: %@" = "采样率：%@";
 "IDs: out %u, in %@" = "ID：输出 %u，输入 %@";

@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import Testing
 @testable import Airband
@@ -38,5 +39,17 @@ struct EventLogMessageTests {
         let name = "Alex's AirPods Pro"
         log.log("Connected \(name)")
         #expect(log.snapshot().map(\.message) == ["Connected Alex's AirPods Pro"])
+    }
+
+    @Test func `clearing diagnostics leaves only redacted text in the persistent sink`() {
+        let persisted = Mutex<[String]>([])
+        let log = EventLog(persist: { line in persisted.withLock { $0.append(line) } })
+        let names = ["Alex's AirPods", "Kitchen Keyboard"]
+        let error = NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Private error"])
+        log.log("Devices: \(names.joined(separator: ", ")), error: \(error.localizedDescription)")
+        #expect(log.formattedDump().contains("Alex's AirPods, Kitchen Keyboard, error: Private error"))
+        log.clear()
+        #expect(log.snapshot().isEmpty)
+        #expect(persisted.withLock { $0 } == ["Devices: <redacted>, error: <redacted>"])
     }
 }

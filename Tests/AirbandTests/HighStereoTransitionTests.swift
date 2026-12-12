@@ -861,8 +861,7 @@ final class HighStereoTransitionTests: XCTestCase {
         XCTAssertEqual(hardware.profileName, "tsco")
     }
 
-    func testEngineSendsNothingWhileAnotherDeviceOwnsTheAirPods() {
-        hardware.setRoutedElsewhere(true)
+    private func assertEngineWaitsForRoute() {
         let volume = StereoHFPVolumeController(hardware: hardware, config: Self.fastVolumeConfig)
         let engine = HighStereoTransitionEngine(
             hardware: hardware,
@@ -886,6 +885,11 @@ final class HighStereoTransitionTests: XCTestCase {
         wait(for: [done], timeout: 2)
         XCTAssertEqual(hardware.btfoWrites, [])
         XCTAssertFalse(keeper.isHolding)
+    }
+
+    func testEngineSendsNothingWhileAnotherDeviceOwnsTheAirPods() {
+        hardware.setRoutedElsewhere(true)
+        assertEngineWaitsForRoute()
     }
 
     func testLandingInLowStereoRecoversOnceWhenOutputIsIdle() {
@@ -1097,38 +1101,14 @@ final class HighStereoTransitionTests: XCTestCase {
     }
 
     // Engage starts in idle 24 kHz SCO; the route moves to another device during the settle sleep.
-    // The engine must read 'avcp' again before writing and send nothing. Reads are scripted:
-    // first read, post-settle read, then the pre-write read.
+    // The first read sees SCO, the post-settle read sees the takeover.
     func testEngineRereadsTheRouteAfterTheIdleSCOSettle() {
         hardware.setProfile(.sco, sampleRate: 24_000)
         hardware.scriptedProfileReads = [
             BluetoothAudioProfile.sco.rawValue,
-            BluetoothAudioProfile.routedElsewhere.rawValue,
             BluetoothAudioProfile.routedElsewhere.rawValue
         ]
-        let volume = StereoHFPVolumeController(hardware: hardware, config: Self.fastVolumeConfig)
-        let engine = HighStereoTransitionEngine(
-            hardware: hardware,
-            keeper: keeper,
-            volume: volume,
-            timing: Self.timing,
-            queue: DispatchQueue(label: "test.engine")
-        )
-        engine.noteRequest(generation: 1)
-
-        let done = expectation(description: "engage outcome")
-        engine.engage(
-            outputID: ScriptedHeadsetHardware.outputID,
-            inputID: ScriptedHeadsetHardware.inputID,
-            holdInput: true,
-            generation: 1
-        ) { outcome in
-            XCTAssertEqual(outcome, .routedElsewhere)
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 2)
-        XCTAssertEqual(hardware.btfoWrites, [])
-        XCTAssertFalse(keeper.isHolding)
+        assertEngineWaitsForRoute()
     }
 
     // Battery Saver: the iPhone held the AirPods past the mic idle timeout. When they come back,
@@ -1219,5 +1199,155 @@ final class HighStereoTransitionTests: XCTestCase {
         hardware.setRoutedElsewhere(false, notify: false)
         XCTAssertEqual(hardware.profileName, "tacl")
         XCTAssertEqual(hardware.currentSampleRate, 48_000)
+    }
+
+    func testMidEngageTakeoverSurvivesUnreadableProfileAndSilentReturn() {
+        hardware.scoDelay = 0.4
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("engage write") { self.hardware.btfoWrites == [1] }
+
+        hardware.setRoutedElsewhere(true)
+        waitUntil("observed hnet") { controller.selectedHeadset?.isRoutedElsewhere == true }
+        hardware.setProfileReadable(false)
+        waitUntil("released despite unreadable profile") {
+            controller.selectedHeadset?.currentProfileRaw == nil && self.hardware.btfoWrites == [1, 0]
+        }
+        XCTAssertEqual(controller.state, .waitingForOtherDevice)
+
+        hardware.setRoutedElsewhere(false, notify: false)
+        hardware.setProfileReadable(true, notify: false)
+        waitUntil("polling detects silent return") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 1])
+    }
+
+    func testEngineDetectsTakeoverDuringSCOStartWithoutListenerNotification() {
+        hardware.scoDelay = 0.5
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("engage write") { self.hardware.btfoWrites == [1] }
+        hardware.setRoutedElsewhere(true, notify: false)
+        waitUntil("engine reports takeover") {
+            controller.state == .waitingForOtherDevice && self.hardware.btfoWrites == [1, 0]
+        }
+        XCTAssertEqual(keeper.startCalls, 0)
+    }
+
+    func testHIDRecoveryKeepsWaitingUntilProfileIsReadable() {
+        hardware.setRoutedElsewhere(true)
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("waiting") { controller.state == .waitingForOtherDevice }
+
+        hardware.setStereoHFPAllowed(false)
+        waitUntil("blocked") {
+            if case .blockedByBluetoothHID = controller.state { return true }
+            return false
+        }
+        hardware.setProfileReadable(false)
+        hardware.setStereoHFPAllowed(true)
+        waitUntil("re-armed without a profile") {
+            controller.selectedHeadset?.currentProfileRaw == nil && controller.state == .waitingForOtherDevice
+        }
+        XCTAssertEqual(hardware.btfoWrites, [])
+
+        hardware.setRoutedElsewhere(false, notify: false)
+        hardware.setProfileReadable(true, notify: false)
+        waitUntil("polling resumed") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+        XCTAssertEqual(hardware.btfoWrites, [1])
+    }
+
+    func testReturningHighStereoSessionCanBeAdoptedAfterBusyEngageFailure() {
+        hardware.latchesFormatWhileRoutedElsewhere = false
+        hardware.setOutputRunning(true)
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("busy engage landed low") { controller.state == .pendingAudioPause && self.hardware.btfoWrites == [1, 0] }
+        hardware.setOutputRunning(false)
+        waitUntil("high") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+
+        hardware.setOutputRunning(true)
+        hardware.setRoutedElsewhere(true)
+        waitUntil("released") {
+            controller.state == .waitingForOtherDevice && self.hardware.recordedEvents.contains("btfo=0 not latched (hnet)")
+        }
+        hardware.setRoutedElsewhere(false)
+        waitUntil("adopted during playback") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 1, 0])
+    }
+
+    func testInputAppearingOnTakeoverDrainsBeforeRelease() {
+        hardware.setInputPresent(false)
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("high without input") { controller.state == .activeHighStereo }
+
+        hardware.setInputRunning(true)
+        hardware.setRoutedElsewhere(true, notify: false)
+        hardware.setInputPresent(true)
+        hardware.inputStopDelay = 0.15
+        hardware.stopInputSoon()
+        waitUntil("released") { self.hardware.btfoWrites == [1, 0] }
+        XCTAssertFalse(hardware.recordedEvents.contains("btfo=0 ignored (input IO running)"), "\(hardware.recordedEvents)")
+        XCTAssertEqual(hardware.callsOnMainThread, [])
+    }
+
+    func testTakeoverSupersedesDeferredBatterySaverRelease() {
+        let controller = makeController()
+        controller.applyPreset(.batterySaver)
+        controller.isEnabled = true
+        waitUntil("active") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+        hardware.setOutputRunning(true)
+        waitUntil("playing") { controller.selectedHeadset?.isOutputRunning == true }
+        controller.evaluateIdleState(now: Date().addingTimeInterval(16 * 60), userIdleSeconds: 5, externalMicActive: false)
+
+        hardware.setRoutedElsewhere(true, notify: false)
+        hardware.setOutputRunning(false)
+        waitUntil("released") { self.hardware.btfoWrites == [1, 0] }
+        XCTAssertEqual(controller.state, .waitingForOtherDevice)
+        hardware.setRoutedElsewhere(false, notify: false)
+        waitUntil("back from takeover") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+    }
+
+    func testEngineRechecksOwnershipAfterVolumePreparation() {
+        hardware.setRoutedElsewhere(true, notify: false)
+        // Both initial checks see A2DP. Volume preparation and the final check see hnet.
+        hardware.scriptedProfileReads = [BluetoothAudioProfile.a2dp.rawValue, BluetoothAudioProfile.a2dp.rawValue]
+        assertEngineWaitsForRoute()
+    }
+
+    func testLowSCOReturnRetriesInterruptedReleaseBeforeNewEngage() {
+        assertLowSCOReturnRecovers(profileBecomesUnreadable: false)
+    }
+
+    func testReleaseRemembersTakeoverWhenProfileIsUnreadableDuringInputDrain() {
+        assertLowSCOReturnRecovers(profileBecomesUnreadable: true)
+    }
+
+    private func assertLowSCOReturnRecovers(profileBecomesUnreadable: Bool) {
+        hardware.latchesFormatWhileRoutedElsewhere = false
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("engaged") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+        hardware.setRoutedElsewhere(true)
+        waitUntil("takeover") { controller.state == .waitingForOtherDevice }
+        if profileBecomesUnreadable {
+            hardware.setProfileReadable(false)
+        }
+        waitUntil("release did not latch") {
+            self.hardware.recordedEvents.contains("btfo=0 not latched (hnet)")
+        }
+        hardware.setProfile(.sco, sampleRate: 24_000)
+        if profileBecomesUnreadable {
+            hardware.setProfileReadable(true)
+        }
+        waitUntil("recovered") { controller.state == .activeHighStereo && controller.isKeeperHolding }
+        XCTAssertEqual(hardware.btfoWrites, [1, 0, 0, 1])
+        let events = hardware.recordedEvents
+        guard let a2dp = index(of: "avcp=tacl", in: events),
+              let engage = index(of: "btfo=1", in: events, after: a2dp) else {
+            return XCTFail("Expected A2DP before re-engage: \(events)")
+        }
+        XCTAssertLessThan(a2dp, engage)
     }
 }

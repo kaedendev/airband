@@ -32,6 +32,24 @@ final class StatusBarMenuTests: XCTestCase {
         }
     }
 
+    func testRemoteRouteHidesStaleMicActivityWhileDictationKeepsInputRunning() {
+        hardware.setInputRunning(true)
+        hardware.setRoutedElsewhere(true)
+        let controller = makeController()
+        controller.isEnabled = true
+        waitUntil("waiting for the other device") { controller.state == .waitingForOtherDevice }
+        let menu = makeMenu(controller)
+
+        whileOpen(menu) {
+            let labels = menu.items.compactMap(\.view)
+                .flatMap { Self.descendants(of: NSTextField.self, in: $0) }.map(\.stringValue)
+            XCTAssertTrue(labels.contains(L10n.text("In Use on Another Device")))
+            XCTAssertTrue(labels.contains(L10n.text("Waiting for AirPods…")))
+            XCTAssertFalse(labels.contains { $0.contains(L10n.text("Mic Active")) || $0.contains(L10n.text("Mic Ready")) })
+            XCTAssertFalse(menu.items.contains { $0.subtitle == L10n.text("Link warm") })
+        }
+    }
+
     func testHeaderAndDeviceRowsFillMenuAtMinimumWidth() {
         let menu = makeMenu(makeController())
 

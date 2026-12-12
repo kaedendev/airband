@@ -72,6 +72,7 @@
 "Idle" = "Idle";
 "Unknown" = "Unknown";
 "Stereo HFP · %@" = "Stereo HFP · %@";
+"Another Device (hnet)" = "Another Device (hnet)";
 "Profile: %@" = "Profile: %@";
 "Sample Rate: %@" = "Sample Rate: %@";
 "IDs: out %u, in %@" = "IDs: out %u, in %@";

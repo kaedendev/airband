@@ -72,6 +72,7 @@
 "Idle" = "Boşta";
 "Unknown" = "Bilinmiyor";
 "Stereo HFP · %@" = "Stereo HFP · %@";
+"Another Device (hnet)" = "Başka Bir Aygıt (hnet)";
 "Profile: %@" = "Profil: %@";
 "Sample Rate: %@" = "Örnekleme Hızı: %@";
 "IDs: out %u, in %@" = "Aygıt kimlikleri: çıkış %u, giriş %@";

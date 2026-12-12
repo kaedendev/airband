@@ -60,6 +60,8 @@ Toggle Airband on or off from the top row, check the connected headset and live 
 
 Airband runs inside the macOS App Sandbox with no network entitlement on the main app, no audio recording, and no Bluetooth permission prompt.
 
+**Diagnostics → Copy Event Log** includes device names and error messages. Airband also writes a redacted copy to the local macOS unified log so you can troubleshoot after a restart. **Clear Event Log** clears Airband’s in-memory history. macOS manages how long it keeps the redacted copy.
+
 Updates are opt-in and off by default: Airband makes zero network requests until you click **Check for Updates…** or turn on automatic checks under **Options**. All update feeds and packages are EdDSA-signed.
 
 ## More docs

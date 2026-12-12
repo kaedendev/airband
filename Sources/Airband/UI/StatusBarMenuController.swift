@@ -18,6 +18,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
     // Created lazily while the menu is open and released once it closes so idle footprint stays minimal.
     private var headerView: MenuHeaderView?
     private var deviceRowView: MenuDeviceRowView?
+    private weak var devicePickerItem: NSMenuItem?
     private var isMenuOpen = false
     private var awaitingManualUpdateResult = false
     private weak var updateMenuItem: NSMenuItem?
@@ -118,6 +119,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         menu.addItem(quitItem)
         headerView = nil
         deviceRowView = nil
+        devicePickerItem = nil
         updateMenuItem = nil
         prewarmMenuItem = nil
         contextualMenuItem = nil
@@ -279,7 +281,9 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
                 item.target = self
                 item.representedObject = device.outputUID
                 item.state = (device.outputUID == controller.selectedHeadset?.outputUID) ? .on : .off
-                if device.canUseStereoHFP {
+                if device.isRoutedElsewhere {
+                    item.subtitle = AirbandModeState.waitingForOtherDevice.badgeText
+                } else if device.canUseStereoHFP {
                     item.subtitle = L10n.format("Stereo HFP · %@", device.formattedSampleRate)
                 } else if device.isBlockedByHID {
                     item.subtitle = L10n.text("Blocked by BT HID")
@@ -289,6 +293,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
                 sub.addItem(item)
             }
             pickerItem.submenu = sub
+            devicePickerItem = pickerItem
             menu.addItem(pickerItem)
         } else {
             let row = deviceRowView ?? {
@@ -648,6 +653,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
             item.isHidden = false
         }
 
+        devicePickerItem?.subtitle = deviceSubtitle
         if let device = controller.selectedHeadset {
             deviceRowView?.configure(
                 deviceName: device.name,
@@ -673,28 +679,15 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
 
     private var headerSubtitle: String {
         switch controller.state {
-        case .activeHighStereo:
-            return L10n.text("48 kHz High Stereo")
-        case .enabling:
-            return L10n.text("Switching…")
-        case .disabling:
-            return L10n.text("Turning Off…")
-        case .pendingMicReset:
-            return L10n.text("Pending Mic Idle")
-        case .pendingAudioPause:
-            return L10n.text("Pause audio for 48 kHz")
-        case .waitingForOtherDevice:
-            return L10n.text("In Use on Another Device")
         case .activeLowOrDegraded(let rate):
             return rate <= 16_000 ? L10n.text("Degraded (Mono)") : L10n.text("24 kHz Low Stereo")
-        case .pausedForIdleOrLock(let reason):
-            return L10n.format("Paused (%@)", L10n.text(reason))
-        case .off:
-            return L10n.text("Off")
         case .noSupportedDevice:
             return controller.selectedHeadset == nil ? L10n.text("Disconnected") : L10n.text("Unsupported Headset")
         case .blockedByBluetoothHID:
             return L10n.text("Blocked by Bluetooth HID")
+        case .activeHighStereo, .enabling, .disabling, .pendingMicReset, .pendingAudioPause,
+             .waitingForOtherDevice, .pausedForIdleOrLock, .off:
+            return controller.state.badgeText
         }
     }
 
@@ -706,6 +699,10 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         }
         if !device.canUseStereoHFP {
             return L10n.text("Stereo HFP not supported")
+        }
+        // A dictation app can keep input IO running while the Mac receives no audio.
+        if controller.state == .waitingForOtherDevice || device.isRoutedElsewhere {
+            return L10n.text("Waiting for AirPods…")
         }
         var parts: [String] = []
         if device.isHighStereo {

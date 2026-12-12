@@ -44,7 +44,7 @@ enum HighStereoEngageOutcome: Equatable, Sendable {
     case outputBusy
     /// The device is already in 'tsco' (another app's mic session); BTAudioHALPlugin would ignore btfo=1.
     case waitingForA2DP
-    /// Another device owns the AirPods ('hnet'); btfo=1 would be accepted but never reach 'tsco'. Nothing was sent.
+    /// Another device owns the AirPods. Release any write that landed before the takeover.
     case routedElsewhere
     case failed(OSStatus)
     /// A newer engage/disengage request superseded this one.
@@ -67,6 +67,9 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
 
     /// Confined to `queue`: the device we sent btfo=1 to and haven't released yet.
     private var engagedOutputID: AudioDeviceID = 0
+    /// A release interrupted by a handoff must still reach 'tacl' before another btfo=1.
+    /// Per output so one headset on an iPhone never holds up a second headset on the Mac.
+    private var interruptedReleases: Set<AudioDeviceID> = []
 
     init(
         hardware: BluetoothAudioHardwareProviding,
@@ -115,9 +118,14 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         outputID: AudioDeviceID,
         inputID: AudioDeviceID,
         reason: String,
+        routeTaken: Bool,
         completion: @escaping @Sendable () -> Void
     ) {
         queue.async { [self] in
+            // Discovery can see 'hnet' just before the property becomes unreadable.
+            if routeTaken && engagedOutputID == outputID {
+                interruptedReleases.insert(outputID)
+            }
             performRelease(outputID: outputID, inputID: inputID, reason: reason, waitForA2DP: true)
             completion()
         }
@@ -146,6 +154,7 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
     /// The device vanished: drop our bookkeeping without touching btfo.
     func forget(outputID: AudioDeviceID) {
         queue.async { [self] in
+            interruptedReleases.remove(outputID)
             if engagedOutputID == outputID {
                 engagedOutputID = 0
             }
@@ -179,6 +188,8 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         guard hardware.isAlive(outputID) else { return .failed(kAudioHardwareBadDeviceError) }
 
         let profile = hardware.currentAudioProfile(outputID)
+        if profile == BluetoothAudioProfile.routedElsewhere.rawValue { return .routedElsewhere }
+        if profile == BluetoothAudioProfile.a2dp.rawValue { interruptedReleases.remove(outputID) }
         if engagedOutputID == outputID && profile == BluetoothAudioProfile.sco.rawValue {
             let held = holdInput && inputID != 0 ? keeper.startHolding(inputDeviceID: inputID) : false
             return .engaged(keeperHolding: held, reachedSCO: true, outputWasBusy: false)
@@ -213,30 +224,35 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
             if inputID != 0 && hardware.isRunningSomewhere(inputID) {
                 return .waitingForA2DP
             }
-            if hardware.currentAudioProfile(outputID) == BluetoothAudioProfile.sco.rawValue {
-                EventLog.shared.log(
-                    "Device \(outputID) is in idle SCO (\(Int(hardware.nominalSampleRate(outputID))) Hz); cycling btfo 1 -> 0 to drop back to A2DP before re-engaging"
-                )
-                _ = hardware.setBluetoothFormat(outputID, format: BluetoothAudioProperty.formatStereoHFP)
-                _ = hardware.setBluetoothFormat(outputID, format: BluetoothAudioProperty.formatA2DP)
-                let returnedToA2DP = poll(interval: timing.a2dpPollInterval, timeout: timing.a2dpWaitTimeout) {
-                    !self.isCurrent(generation)
-                        || !self.hardware.isAlive(outputID)
-                        || self.hardware.currentAudioProfile(outputID) == BluetoothAudioProfile.a2dp.rawValue
+            let settledProfile = hardware.currentAudioProfile(outputID)
+            if settledProfile == BluetoothAudioProfile.routedElsewhere.rawValue { return .routedElsewhere }
+            if settledProfile == BluetoothAudioProfile.sco.rawValue {
+                if interruptedReleases.contains(outputID) {
+                    // btfo=0 may not have latched during 'hnet'. Retry only the release now
+                    // that the route is local and input has drained.
+                    EventLog.shared.log("Retrying release on device \(outputID) after takeover")
+                } else {
+                    EventLog.shared.log("Cycling idle SCO on device \(outputID) back to A2DP")
+                    _ = hardware.setBluetoothFormat(outputID, format: BluetoothAudioProperty.formatStereoHFP)
                 }
+                _ = hardware.setBluetoothFormat(outputID, format: BluetoothAudioProperty.formatA2DP)
+                let releaseProfile = waitForRelease(outputID)
                 guard isCurrent(generation) else { return .cancelled }
                 guard hardware.isAlive(outputID) else { return .failed(kAudioHardwareBadDeviceError) }
-                guard returnedToA2DP, hardware.currentAudioProfile(outputID) == BluetoothAudioProfile.a2dp.rawValue else {
-                    return .waitingForA2DP
-                }
+                if releaseProfile == .routedElsewhere { return .routedElsewhere }
+                guard releaseProfile == .a2dp else { return .waitingForA2DP }
             }
         }
 
         // Another device owns the route: the write is accepted but 'avcp' stays 'hnet' until the
         // route comes back, which would leave us waiting on 'tsco' indefinitely. Read 'avcp' again
         // here: the idle-SCO handling above sleeps, and the route can move in the meantime.
-        if hardware.currentAudioProfile(outputID) == BluetoothAudioProfile.routedElsewhere.rawValue {
-            return .routedElsewhere
+        let readyProfile = hardware.currentAudioProfile(outputID)
+        if readyProfile == BluetoothAudioProfile.routedElsewhere.rawValue { return .routedElsewhere }
+        if interruptedReleases.contains(outputID) {
+            if readyProfile == nil { return .routedElsewhere }
+            guard readyProfile == BluetoothAudioProfile.a2dp.rawValue else { return .waitingForA2DP }
+            interruptedReleases.remove(outputID)
         }
 
         // BTUnifiedAudioDevice::SetFormat only sets mSCOFormatUpgradeStereo (48 kHz High Stereo)
@@ -255,6 +271,11 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
             volume.reset()
             return .cancelled
         }
+        // Volume preparation synchronizes with a separate queue and can span a takeover.
+        if hardware.currentAudioProfile(outputID) == BluetoothAudioProfile.routedElsewhere.rawValue {
+            volume.reset()
+            return .routedElsewhere
+        }
 
         let status = hardware.setBluetoothFormat(outputID, format: BluetoothAudioProperty.formatStereoHFP)
         guard status == noErr else {
@@ -265,11 +286,15 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
 
         // BTAudioHALPlugin finishes the SCO reconfigure asynchronously; starting IO on the input shim
         // before 'avcp' reports 'tsco' races it.
+        var observedProfile: UInt32?
         let reachedSCO = poll(interval: timing.scoPollInterval, timeout: timing.scoWaitTimeout) {
-            !self.isCurrent(generation)
-                || self.hardware.currentAudioProfile(outputID) == BluetoothAudioProfile.sco.rawValue
+            observedProfile = self.hardware.currentAudioProfile(outputID)
+            return !self.isCurrent(generation)
+                || observedProfile == BluetoothAudioProfile.sco.rawValue
+                || observedProfile == BluetoothAudioProfile.routedElsewhere.rawValue
         }
         guard isCurrent(generation) else { return .cancelled }
+        if observedProfile == BluetoothAudioProfile.routedElsewhere.rawValue { return .routedElsewhere }
 
         guard reachedSCO else {
             EventLog.shared.log(
@@ -283,6 +308,11 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
 
         sleep(timing.postSCOSettle)
         guard isCurrent(generation) else { return .cancelled }
+        let settled = hardware.currentAudioProfile(outputID)
+        if settled == BluetoothAudioProfile.routedElsewhere.rawValue { return .routedElsewhere }
+        guard settled == BluetoothAudioProfile.sco.rawValue else {
+            return .engaged(keeperHolding: false, reachedSCO: false, outputWasBusy: outputWasBusy)
+        }
 
         let held = holdInput && inputID != 0 ? keeper.startHolding(inputDeviceID: inputID) : false
         return .engaged(keeperHolding: held, reachedSCO: true, outputWasBusy: outputWasBusy)
@@ -324,23 +354,34 @@ final class HighStereoTransitionEngine: @unchecked Sendable {
         hardware.setBluetoothFormat(outputID, format: BluetoothAudioProperty.formatA2DP)
 
         if waitForA2DP {
-            let backInA2DP = poll(interval: timing.a2dpPollInterval, timeout: timing.a2dpWaitTimeout) {
-                guard self.hardware.isAlive(outputID) else { return true }
-                let profile = self.hardware.currentAudioProfile(outputID)
-                // 'hnet' won't turn into 'tacl' until another device gives the route back.
-                return profile == BluetoothAudioProfile.a2dp.rawValue
-                    || profile == BluetoothAudioProfile.routedElsewhere.rawValue
-            }
-            if !backInA2DP {
-                EventLog.shared.log(
-                    "Device \(outputID) still not in 'tacl' \(Int(timing.a2dpWaitTimeout * 1000))ms after btfo=0"
-                )
-            }
+            waitForRelease(outputID)
         }
 
         if let plan {
             volume.completeRelease(outputDeviceID: outputID, plan: plan)
         }
+    }
+
+    @discardableResult
+    private func waitForRelease(_ outputID: AudioDeviceID) -> BluetoothAudioProfile? {
+        var profile: BluetoothAudioProfile?
+        let finished = poll(interval: timing.a2dpPollInterval, timeout: timing.a2dpWaitTimeout) {
+            guard self.hardware.isAlive(outputID) else { return true }
+            profile = self.hardware.currentAudioProfile(outputID).flatMap(BluetoothAudioProfile.init(rawValue:))
+            return profile == .a2dp || profile == .routedElsewhere
+        }
+        // A normal release can pass through 'tacl' between polls when another app opens
+        // the mic. Only a confirmed remote owner requires a release retry on return.
+        if profile == .routedElsewhere {
+            interruptedReleases.insert(outputID)
+        } else if finished {
+            interruptedReleases.remove(outputID)
+        } else {
+            EventLog.shared.log(
+                "Device \(outputID) still not in 'tacl' \(Int(timing.a2dpWaitTimeout * 1000))ms after btfo=0"
+            )
+        }
+        return profile
     }
 
     private func poll(interval: TimeInterval, timeout: TimeInterval, until condition: () -> Bool) -> Bool {
