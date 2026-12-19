@@ -429,7 +429,8 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
             return .blockedByHID(
                 name: headset.name,
                 isAirPodsMax: headset.isAirPodsMax,
-                hidDevices: controller.connectedHIDDevices
+                hidDevices: controller.connectedHIDDevices,
+                canFixAccessory: controller.hidBlockerIsLowEnergy
             )
         }
         if headset.canUseStereoHFP {
@@ -2436,14 +2437,14 @@ private final class StepDotsView: NSView {
 private enum DeviceCheckStatus: Equatable {
     case waiting
     case ready(name: String, isAirPodsMax: Bool, isOutputRunning: Bool)
-    case blockedByHID(name: String, isAirPodsMax: Bool, hidDevices: [String])
+    case blockedByHID(name: String, isAirPodsMax: Bool, hidDevices: [String], canFixAccessory: Bool)
     case unsupported(name: String)
 
     var heroSymbol: String {
         switch self {
         case .waiting:
             return "airpodspro"
-        case .ready(_, let isMax, _), .blockedByHID(_, let isMax, _):
+        case .ready(_, let isMax, _), .blockedByHID(_, let isMax, _, _):
             return isMax ? "airpodsmax" : "airpodspro"
         case .unsupported:
             return "headphones"
@@ -2688,6 +2689,10 @@ private final class DeviceCheckCardView: NSView {
         updateLayer()
     }
 
+    @objc private func showBluetoothAccessoryFix() {
+        BluetoothAccessoryFix.present()
+    }
+
     private func rebuild(animated: Bool) {
         for sub in contentStack.arrangedSubviews {
             contentStack.removeArrangedSubview(sub)
@@ -2727,7 +2732,7 @@ private final class DeviceCheckCardView: NSView {
                 )
             }
 
-        case .blockedByHID(let name, _, let hidDevices):
+        case .blockedByHID(let name, _, let hidDevices, _):
             symbol = "exclamationmark.triangle.fill"
             headline = name
             if hidDevices.isEmpty {
@@ -2855,6 +2860,27 @@ private final class DeviceCheckCardView: NSView {
 
             contentStack.addArrangedSubview(noteRow)
             noteRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        }
+
+        if case .blockedByHID(_, _, _, canFixAccessory: true) = status {
+            let fixRow = NSView()
+            fixRow.translatesAutoresizingMaskIntoConstraints = false
+            let fixButton = NSButton(
+                title: L10n.text("Fix High Stereo for Bluetooth Accessory…"),
+                target: self,
+                action: #selector(showBluetoothAccessoryFix)
+            )
+            fixButton.bezelStyle = .push
+            fixButton.controlSize = .small
+            fixButton.translatesAutoresizingMaskIntoConstraints = false
+            fixRow.addSubview(fixButton)
+            NSLayoutConstraint.activate([
+                fixButton.leadingAnchor.constraint(equalTo: fixRow.leadingAnchor, constant: 39),
+                fixButton.topAnchor.constraint(equalTo: fixRow.topAnchor),
+                fixButton.bottomAnchor.constraint(equalTo: fixRow.bottomAnchor, constant: -11)
+            ])
+            contentStack.addArrangedSubview(fixRow)
+            fixRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
 
         if animated, let cardLayer = layer {

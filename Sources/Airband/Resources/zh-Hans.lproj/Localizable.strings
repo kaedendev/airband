@@ -154,3 +154,8 @@
 "Microphone Access" = "麦克风权限";
 "Optional · needed for <100 ms mic startup" = "可选 · 用于实现 <100 ms 麦克风启动";
 "Start Airband in your menu bar automatically" = "登录时自动在菜单栏启动 Airband";
+"Fix High Stereo for Bluetooth Accessory…" = "为蓝牙配件修复 High Stereo…";
+"Use High Stereo with Bluetooth Accessories" = "连接蓝牙配件时使用 High Stereo";
+"macOS gives Bluetooth LE mice and trackpads a fast 7.5 ms link that leaves no room for the stereo microphone, so it turns High Stereo off. These Terminal commands move them to the 15 ms link keyboards already use, so High Stereo works with them connected.\n\nThey report half as often, and Bluetooth devices disconnect for a few seconds while Bluetooth restarts. Run the commands once; the setting survives restarts. To undo, run them again with true instead of false." = "macOS 会为蓝牙 LE 鼠标和触控板分配 7.5 毫秒的快速连接，这样就没有余量留给立体声麦克风，因此会关闭 High Stereo。这些终端命令会把它们改为键盘已在使用的 15 毫秒连接，让 High Stereo 在它们连接时也能工作。\n\n它们的报告频率会减半，蓝牙重启时蓝牙设备会断开几秒钟。只需运行一次命令，设置在重启后仍然有效。如需撤销，请把 false 改为 true 后再次运行。";
+"Copy Commands & Open Terminal" = "拷贝命令并打开终端";
+"Cancel" = "取消";

@@ -588,7 +588,14 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
             return
         }
         item.isHidden = false
-        item.title = L10n.text("Disconnect BT keyboard/mouse for 48 kHz")
+        if controller.hidBlockerIsLowEnergy {
+            item.title = L10n.text("Fix High Stereo for Bluetooth Accessory…")
+            item.action = #selector(showBluetoothAccessoryFix)
+            item.target = self
+            item.isEnabled = true
+        } else {
+            item.title = L10n.text("Disconnect BT keyboard/mouse for 48 kHz")
+        }
     }
 
     private func configureContextualItem(_ item: NSMenuItem) {
@@ -921,6 +928,10 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    @objc private func showBluetoothAccessoryFix() {
+        BluetoothAccessoryFix.present()
     }
 
     @objc private func quitApp() {

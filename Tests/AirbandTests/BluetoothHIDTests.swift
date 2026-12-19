@@ -6,10 +6,12 @@ import XCTest
 final class FakeHIDLister: BluetoothHIDDeviceListing, @unchecked Sendable {
     private let lock = NSLock()
     private var names: [String]?
+    private let lowEnergy: Bool
     private var fetches = 0
 
-    init(names: [String]? = []) {
+    init(names: [String]? = [], lowEnergy: Bool = false) {
         self.names = names
+        self.lowEnergy = lowEnergy
     }
 
     var fetchCount: Int { lock.withLock { fetches } }
@@ -18,10 +20,10 @@ final class FakeHIDLister: BluetoothHIDDeviceListing, @unchecked Sendable {
         lock.withLock { self.names = names }
     }
 
-    func connectedHIDDeviceNames() -> [String]? {
+    func connectedHIDDevices() -> BluetoothHIDScan? {
         lock.withLock {
             fetches += 1
-            return names
+            return names.map { BluetoothHIDScan(names: $0, hasLowEnergyDevice: lowEnergy) }
         }
     }
 
@@ -176,7 +178,20 @@ final class BluetoothHIDRecordTests: XCTestCase {
 
     func testRealRegistryLookupSucceeds() {
         // Whatever is connected, the IORegistry query itself must work without a subprocess or prompt.
-        XCTAssertNotNil(IORegistryBluetoothHIDLister().connectedHIDDeviceNames())
+        XCTAssertNotNil(IORegistryBluetoothHIDLister().connectedHIDDevices())
+    }
+
+    // The IORegistry reports "Bluetooth Low Energy"; only an LE blocker can be lifted by the mouse fix.
+    func testLowEnergyDetectionCountsOnlyBluetoothLEInputDevices() {
+        let classic = [
+            record("Magic Keyboard", "Bluetooth", page: 1, usage: 6),
+            record("Xbox Wireless Controller", "Bluetooth", page: 1, usage: 5),
+            record("Headset Controls", "Bluetooth Low Energy", page: 11, usage: 5), // not an input device
+            record("USB Mouse", "USB", page: 1, usage: 2),
+        ]
+        XCTAssertFalse(BluetoothHID.hasLowEnergyInputDevice(in: classic))
+        XCTAssertTrue(BluetoothHID.hasLowEnergyInputDevice(in: classic + [record("MX Master 3", "Bluetooth Low Energy", page: 1, usage: 6)]))
+        XCTAssertTrue(BluetoothHID.hasLowEnergyInputDevice(in: [record("MX Master 3S", "BluetoothLowEnergy", page: 1, usage: 2)]))
     }
 }
 
@@ -248,7 +263,20 @@ final class BluetoothHIDControllerTests: XCTestCase {
         waitUntil("re-engages at 48 kHz") { controller.state == .activeHighStereo }
         XCTAssertEqual(hardware.btfoWrites, [1])
         XCTAssertEqual(controller.connectedHIDDevices, [])
+        XCTAssertFalse(controller.hidBlockerIsLowEnergy)
         XCTAssertEqual(hardware.callsOnMainThread, [])
+    }
+
+    func testLowEnergyBlockerOffersAccessoryFixUntilShalReturns() {
+        hardware.setStereoHFPAllowed(false)
+        let controller = makeController(hidLister: FakeHIDLister(names: ["MX Master 3"], lowEnergy: true))
+        waitUntil("LE blocker reported") {
+            controller.connectedHIDDevices == ["MX Master 3"] && controller.hidBlockerIsLowEnergy
+        }
+
+        hardware.setStereoHFPAllowed(true)
+        waitUntil("cleared once shal returns") { !controller.hidBlockerIsLowEnergy }
+        XCTAssertEqual(controller.connectedHIDDevices, [])
     }
 
     func testKeyboardConnectingWhileEngagedReleasesThenReengages() {
