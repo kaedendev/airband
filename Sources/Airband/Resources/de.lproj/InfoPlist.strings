@@ -1,0 +1,1 @@
+"NSMicrophoneUsageDescription" = "Airband hält einen stillen CoreAudio-IOProc ohne Audiostream am Mikrofon deiner AirPods offen, damit Diktat und Anrufe im High-Stereo-HFP-Modus in unter 100 ms starten. Es wird niemals Audio aufgenommen oder gespeichert.";

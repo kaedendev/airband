@@ -67,7 +67,7 @@ Updates are opt-in and off by default: Airband makes zero network requests until
 ## More docs
 
 - **[How it works](docs/how-it-works.md):** CoreAudio & `BTAudioHALPlugin` internals, volume/balance protection, Sparkle XPC sandbox design, and how to run `battery-logger.swift`.
-- **[Contributing](CONTRIBUTING.md):** Building from source, adding translations (currently English, Turkish, and Simplified Chinese), and release workflow.
+- **[Contributing](CONTRIBUTING.md):** Building from source, adding translations (currently English, German, Turkish, and Simplified Chinese), and release workflow.
 
 ## Credits & license
 

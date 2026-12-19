@@ -37,6 +37,14 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.text("untranslated-key", bundle: turkish), "untranslated-key")
     }
 
+    func testGermanResourcesLoad() throws {
+        let german = try languageBundle("de")
+        XCTAssertEqual(L10n.text("Options", bundle: german), "Optionen")
+        XCTAssertEqual(L10n.text("Quit Airband", bundle: german), "Airband beenden")
+        XCTAssertEqual(L10n.text("Mic Ready", bundle: german), "Mikrofon bereit")
+        XCTAssertEqual(L10n.text("untranslated-key", bundle: german), "untranslated-key")
+    }
+
     func testSimplifiedChineseResourcesLoad() throws {
         let chinese = try languageBundle("zh-Hans")
         XCTAssertEqual(L10n.text("Options", bundle: chinese), "选项")
@@ -57,6 +65,8 @@ final class LocalizationTests: XCTestCase {
         }
         let turkishText = try languageBundle("tr").localizedString(forKey: key, value: nil, table: "InfoPlist")
         XCTAssertTrue(turkishText.contains("Hiçbir ses kaydedilmez veya saklanmaz."))
+        let germanText = try languageBundle("de").localizedString(forKey: key, value: nil, table: "InfoPlist")
+        XCTAssertTrue(germanText.contains("Es wird niemals Audio aufgenommen oder gespeichert."))
         let chineseText = try languageBundle("zh-Hans").localizedString(forKey: key, value: nil, table: "InfoPlist")
         XCTAssertTrue(chineseText.contains("Airband 绝不会录制或存储任何音频。"))
     }

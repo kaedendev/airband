@@ -18,7 +18,7 @@ swift test
 
 ## Adding or updating translations
 
-Airband follows the macOS language setting and ships with English (`en`), Turkish (`tr`), and Simplified Chinese (`zh-Hans`).
+Airband follows the macOS language setting and ships with English (`en`), German (`de`), Turkish (`tr`), and Simplified Chinese (`zh-Hans`).
 
 To test a specific language locally without changing your system language, open **System Settings > General > Language & Region > Applications**, add Airband, pick the language, and relaunch it.
 
