@@ -154,3 +154,8 @@
 "Microphone Access" = "Mikrofon Erişimi";
 "Optional · needed for <100 ms mic startup" = "İsteğe bağlı · <100 ms mikrofon başlangıcı için";
 "Start Airband in your menu bar automatically" = "Airband’i menü çubuğunda otomatik olarak başlat";
+"Fix High Stereo for Bluetooth Accessory…" = "Bluetooth Aksesuarı için High Stereo'yu Düzelt…";
+"Use High Stereo with Bluetooth Accessories" = "High Stereo'yu Bluetooth Aksesuarlarıyla Kullanın";
+"macOS gives Bluetooth LE mice and trackpads a fast 7.5 ms link that leaves no room for the stereo microphone, so it turns High Stereo off. These Terminal commands move them to the 15 ms link keyboards already use, so High Stereo works with them connected.\n\nThey report half as often, and Bluetooth devices disconnect for a few seconds while Bluetooth restarts. Run the commands once; the setting survives restarts. To undo, run them again with true instead of false." = "macOS, Bluetooth LE fare ve izleme dörtgenlerine stereo mikrofona yer bırakmayan hızlı bir 7,5 ms bağlantı verir ve bu yüzden High Stereo'yu kapatır. Bu Terminal komutları onları klavyelerin zaten kullandığı 15 ms bağlantıya taşır; böylece bağlıyken de High Stereo çalışır.\n\nBu aygıtlar yarı sıklıkta rapor gönderir ve Bluetooth yeniden başlarken Bluetooth aygıtlarının bağlantısı birkaç saniye kesilir. Komutları bir kez çalıştırın; ayar yeniden başlatmalardan sonra da korunur. Geri almak için false yerine true ile yeniden çalıştırın.";
+"Copy Commands & Open Terminal" = "Komutları Kopyala ve Terminal'i Aç";
+"Cancel" = "Vazgeç";

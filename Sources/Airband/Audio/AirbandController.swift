@@ -188,6 +188,10 @@ final class AirbandController {
     private(set) var connectedHIDDevices: [String] = [] {
         didSet { if connectedHIDDevices != oldValue { notifyStateChange() } }
     }
+    /// One of `connectedHIDDevices` is on Bluetooth LE, so `BluetoothAccessoryFix` may lift the block.
+    private(set) var hidBlockerIsLowEnergy = false {
+        didSet { if hidBlockerIsLowEnergy != oldValue { notifyStateChange() } }
+    }
 
     var isEnabled: Bool {
         didSet {
@@ -924,6 +928,7 @@ final class AirbandController {
             refreshHIDDevicesIfNeeded()
         } else if !connectedHIDDevices.isEmpty || lastHIDFetch != nil {
             connectedHIDDevices = []
+            hidBlockerIsLowEnergy = false
             lastHIDFetch = nil
         }
     }
@@ -938,13 +943,16 @@ final class AirbandController {
         lastHIDFetch = Date()
         let lister = hidLister
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let names = lister.connectedHIDDeviceNames()
+            let scan = lister.connectedHIDDevices()
             Self.onMain {
                 guard let self else { return }
                 self.hidFetchInFlight = false
-                guard let names else { return }
+                guard let scan else { return }
                 let stillRelevant = self.selectedHeadset.map { $0.isBlockedByHID || $0.isDegradedMono } ?? false
-                guard stillRelevant, names != self.connectedHIDDevices else { return }
+                guard stillRelevant else { return }
+                self.hidBlockerIsLowEnergy = scan.hasLowEnergyDevice
+                let names = scan.names
+                guard names != self.connectedHIDDevices else { return }
                 self.connectedHIDDevices = names
                 if !names.isEmpty {
                     EventLog.shared.log("Connected Bluetooth HID: \(names.joined(separator: ", "))")
